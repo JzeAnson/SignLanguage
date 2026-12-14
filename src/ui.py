@@ -238,6 +238,9 @@ class ASLTranslatorApp(ctk.CTk):
         if self._worker_thread is not None:
             if not self._starting and not self._stop_requested.is_set():
                 self._stop_requested.set()
+                self.camera.request_stop()
+                self._clear_preview("Closing camera…")
+                self.mode_switch.configure(state="disabled")
                 self.toggle_btn.configure(text="Stopping…", state="disabled")
                 self.status_label.configure(text="Stopping camera…", text_color="#94a3b8")
             return
@@ -268,21 +271,26 @@ class ASLTranslatorApp(ctk.CTk):
         finally:
             self.camera.stop()
 
+    def _clear_preview(self, message: str) -> None:
+        self.video_label.configure(image="", text=message)
+        self._preview = None
+        self._next_stats = 0.0
+        self.fps_badge.configure(text="FPS: 0.0", fg_color="#334155")
+        self.letter_label.configure(text="-", font=self._font_letter)
+        self.conf_label.configure(text="Confidence: --")
+
     def _finish_camera(self) -> None:
         self._worker_thread = None
         self._poll_id = None
         self._starting = False
+        self._frame_queue = queue.Queue(maxsize=1)
         self.mode_switch.configure(state="normal")
         self.toggle_btn.configure(text="Start Camera", state="normal", fg_color="#1f6aa5", hover_color="#144870")
-        self.video_label.configure(image="", text="Camera stopped.")
-        self._preview = None
-        self.fps_badge.configure(text="FPS: 0.0", fg_color="#334155")
-        self.letter_label.configure(text="-", font=self._font_letter)
-        self.conf_label.configure(text="Confidence: --")
         if self._camera_error:
-            self.video_label.configure(text="Camera unavailable. Try again.")
+            self._clear_preview("Camera unavailable. Try again.")
             self.status_label.configure(text=self._camera_error, text_color="#ef4444")
         else:
+            self.video_label.configure(text="Camera stopped.")
             self.status_label.configure(text="Stopped", text_color="#94a3b8")
 
     def _inference_loop(self) -> None:
@@ -295,6 +303,8 @@ class ASLTranslatorApp(ctk.CTk):
                 config = self.detector.get_mode_config(active_mode)
                 smoother = DetectionSmoother(config.get("smoothing_frames", 1))
             ok, frame = self.camera.read(mirror=self._mirror_enabled)
+            if self._stop_requested.is_set():
+                break
             if not ok or frame is None:
                 continue
 
@@ -303,6 +313,8 @@ class ASLTranslatorApp(ctk.CTk):
                 self._frame_queue.put((revision, frame, [], None))
                 first_frame = False
             detections, fps = self.detector.predict(frame, conf_threshold=self._conf_value)
+            if self._stop_requested.is_set():
+                break
             if revision != self._revision:
                 continue
             detections = smoother.update(detections)

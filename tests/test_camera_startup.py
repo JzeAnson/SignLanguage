@@ -39,3 +39,40 @@ class CameraStartupTests(unittest.TestCase):
         app.camera.stop.assert_called_once()
         self.assertEqual(app.toggle_btn.configure.call_args.kwargs["state"], "normal")
         self.assertEqual(app.status_label.configure.call_args.kwargs["text"], "Camera busy")
+
+    def test_stop_clears_preview_before_camera_release(self):
+        app = Mock()
+        app._starting = False
+        app._stop_requested = threading.Event()
+        app._clear_preview.side_effect = lambda message: ASLTranslatorApp._clear_preview(app, message)
+        app._finish_camera.side_effect = lambda: ASLTranslatorApp._finish_camera(app)
+        app._worker_thread.is_alive.return_value = True
+
+        ASLTranslatorApp.toggle_camera(app)
+        self.assertTrue(app._stop_requested.is_set())
+        self.assertIsNone(app._preview)
+        app.video_label.configure.assert_called_once_with(image="", text="Closing camera…")
+        app.letter_label.configure.assert_called_once_with(text="-", font=app._font_letter)
+        ASLTranslatorApp.toggle_camera(app)
+        app.camera.request_stop.assert_called_once()
+        ASLTranslatorApp._poll_ui(app)
+        app._frame_queue.get_nowait.assert_not_called()
+        app.toggle_btn.configure.assert_called_once_with(text="Stopping…", state="disabled")
+
+        app._worker_thread.is_alive.return_value = False
+        ASLTranslatorApp._poll_ui(app)
+        self.assertEqual(app.toggle_btn.configure.call_args.kwargs["state"], "normal")
+        self.assertIsNone(app._worker_thread)
+
+    def test_stop_during_read_skips_prediction(self):
+        app = Mock()
+        app._stop_requested = threading.Event()
+        app.detector.get_mode_config.return_value = {}
+
+        def final_read(mirror):
+            app._stop_requested.set()
+            return True, object()
+
+        app.camera.read.side_effect = final_read
+        ASLTranslatorApp._inference_loop(app)
+        app.detector.predict.assert_not_called()

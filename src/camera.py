@@ -49,7 +49,7 @@ class WebcamStream:
             return False, None
         with self._lock:
             self._fresh.clear()
-            if not self.ret or self.frame is None:
+            if not self.running or not self.ret or self.frame is None:
                 return False, None
             frame = self.frame.copy()
 
@@ -57,11 +57,18 @@ class WebcamStream:
             frame = cv2.flip(frame, 1)
         return True, frame
 
-    def stop(self) -> None:
+    def request_stop(self) -> None:
+        # Wake a waiting reader without making the UI wait for the camera driver.
         self.running = False
+        self._fresh.set()
+
+    def stop(self) -> None:
+        self.request_stop()
         if self._thread is not None:
             self._thread.join(timeout=1.0)
             self._thread = None
         if self.cap is not None:
             self.cap.release()
             self.cap = None
+        self.frame = None
+        self.ret = False
