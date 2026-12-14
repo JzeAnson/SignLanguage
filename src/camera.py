@@ -11,6 +11,7 @@ class WebcamStream:
         self.frame = None
         self.ret = False
         self.running = False
+        self._fresh = threading.Event()
         self._lock = threading.Lock()
         self._thread = None
 
@@ -27,6 +28,7 @@ class WebcamStream:
             self.cap.release()
             return False, "Webcam opened, but failed to read initial frame."
 
+        self._fresh.set()
         self.running = True
         self._thread = threading.Thread(target=self._update, daemon=True)
         self._thread.start()
@@ -39,9 +41,14 @@ class WebcamStream:
                 self.ret = ret
                 if ret:
                     self.frame = frame
+                    self._fresh.set()
 
     def read(self, mirror: bool = True):
+        # Count each camera frame only once, even when the GPU is faster than the camera.
+        if not self._fresh.wait(timeout=0.1):
+            return False, None
         with self._lock:
+            self._fresh.clear()
             if not self.ret or self.frame is None:
                 return False, None
             frame = self.frame.copy()
