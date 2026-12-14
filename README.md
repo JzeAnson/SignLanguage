@@ -39,15 +39,13 @@ Next time, run only the last command for your system from the `SignLanguage` fol
 
 ![ASL signs for FATHER, HELLO, HELP, I, MORE, NO, PLEASE and YES](docs/images/asl-words.png)
 
-The illustration is AI-generated. Select a word to see the movement on **ASL University**.
+Select a word to see the movement on **ASL University**.
 
 [FATHER](https://www.lifeprint.com/asl101/pages-signs/m/momdad.htm) · [HELLO](https://www.lifeprint.com/asl101/pages-signs/h/hello.htm) · [HELP](https://www.lifeprint.com/asl101/pages-signs/h/help.htm) · [I](https://www.lifeprint.com/asl101/pages-signs/i/i.htm) · [MORE](https://www.lifeprint.com/asl101/pages-signs/m/more.htm) · [NO](https://www.lifeprint.com/asl101/pages-signs/n/no.htm) · [PLEASE](https://www.lifeprint.com/asl101/pages-signs/p/please.htm) · [YES](https://www.lifeprint.com/asl101/pages-signs/y/yes.htm)
 
-<details>
-<summary>Show the ASL alphabet (A–Z)</summary>
 
 <img src="docs/images/asl-alphabet.svg" alt="ASL fingerspelling chart for A through Z" width="560">
 
-[Alphabet chart by Darren Stone, vectorized by Marnanel](https://commons.wikimedia.org/wiki/File:Asl_alphabet_gallaudet.svg) · Public domain
+[Alphabet chart by Darren Stone, vectorized by Marnanel](https://commons.wikimedia.org/wiki/File:Asl_alphabet_gallaudet.svg) 
 
-</details>
+
