@@ -285,7 +285,7 @@ class ASLTranslatorApp(ctk.CTk):
         self._stop_speech()
         self.tts_var.set(False)
         self._tts_enabled = False
-        self.status_label.configure(text="Speech unavailable. Check system voices or install eSpeak.",
+        self.status_label.configure(text="Speech unavailable. Check your system voice settings.",
                                     text_color="#fda4af")
 
     def _stop_speech(self):

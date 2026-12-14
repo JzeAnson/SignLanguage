@@ -9,6 +9,7 @@ class SpeechTests(unittest.TestCase):
     def test_serial_playback_and_stop(self, launch):
         speech = Speech()
         speech.engine = "say"
+        speech.windows = False
         speech.pending.extend(["--help", "YES"])
         self.assertTrue(speech.poll())
         launch.assert_called_once_with(["say", "--", "--help"])
@@ -27,3 +28,21 @@ class SpeechTests(unittest.TestCase):
         speech.pending.append("HELLO")
         with self.assertRaises(OSError):
             speech.poll()
+
+    @patch("src.speech.sys.platform", "win32")
+    @patch("src.speech.shutil.which", return_value="powershell.exe")
+    @patch("src.speech.subprocess.CREATE_NO_WINDOW", 0x08000000, create=True)
+    @patch("src.speech.subprocess.Popen")
+    def test_windows_reads_unicode_as_data(self, launch, which):
+        text = "Hello ' $name 你好"
+        def check(args, stdin, creationflags):
+            self.assertEqual(args[0], "powershell.exe")
+            self.assertNotIn(text, args[-1])
+            self.assertEqual(stdin.read().decode("utf-8"), text)
+            self.assertEqual(creationflags, 0x08000000)
+
+        launch.side_effect = check
+        speech = Speech()
+        speech.pending.append(text)
+        self.assertTrue(speech.poll())
+        which.assert_called_once_with("powershell.exe")
