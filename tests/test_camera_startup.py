@@ -9,6 +9,7 @@ class CameraStartupTests(unittest.TestCase):
     def test_slow_open_ignores_duplicate_clicks_and_allows_retry(self):
         # Use fake widgets and a blocked camera so this test needs no display or webcam.
         app = Mock()
+        app._switching = False
         app._worker_thread = None
         app._stop_requested = threading.Event()
         app._run_camera.side_effect = lambda: ASLTranslatorApp._run_camera(app)
@@ -42,6 +43,7 @@ class CameraStartupTests(unittest.TestCase):
 
     def test_stop_clears_preview_before_camera_release(self):
         app = Mock()
+        app._switching = False
         app._starting = False
         app._stop_requested = threading.Event()
         app._clear_preview.side_effect = lambda message: ASLTranslatorApp._clear_preview(app, message)
@@ -66,6 +68,7 @@ class CameraStartupTests(unittest.TestCase):
 
     def test_stop_during_read_skips_prediction(self):
         app = Mock()
+        app._switching = False
         app._stop_requested = threading.Event()
         app.detector.get_mode_config.return_value = {}
 
@@ -76,3 +79,20 @@ class CameraStartupTests(unittest.TestCase):
         app.camera.read.side_effect = final_read
         ASLTranslatorApp._inference_loop(app)
         app.detector.predict.assert_not_called()
+
+    def test_failed_mode_change_restores_selection(self):
+        app = Mock()
+        app._switching = False
+        app.MODE_MAP = ASLTranslatorApp.MODE_MAP
+        app.detector.current_mode = "alphabet"
+        app.detector.set_mode.side_effect = RuntimeError("Missing weights")
+        ASLTranslatorApp._on_mode_change(app, "Words (8 Signs)")
+        result = app.after.call_args.args[-1]
+        self.assertTrue(app._switching)
+        app.after.reset_mock()
+        # Wait for the loader, without running Tk.
+        result.put(result.get(timeout=1))
+        ASLTranslatorApp._finish_switch(app, result)
+        self.assertFalse(app._switching)
+        app.mode_switch.set.assert_called_with("Alphabet (A-Z)")
+        self.assertEqual(app.status_label.configure.call_args.kwargs["text"], "Missing weights")

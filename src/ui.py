@@ -43,6 +43,7 @@ class ASLTranslatorApp(ctk.CTk):
         self._preview = None
         self._poll_id = None
         self.capture = SignCapture()
+        self._switching = False
         self._revision = 0
         self._next_stats = 0.0
 
@@ -215,18 +216,47 @@ class ASLTranslatorApp(ctk.CTk):
 
     def _on_mode_change(self, selected_label: str) -> None:
         mode_key = self.MODE_MAP[selected_label]
-        ok, msg = self.detector.set_mode(mode_key)
-        self.status_label.configure(text=msg, text_color="#22c55e" if ok else "#ef4444")
-        if ok:
-            cfg_conf = float(self.detector.get_mode_config().get("confidence_threshold", 0.50))
-            self._conf_value = cfg_conf
-            self.conf_threshold.set(cfg_conf)
-            self.slider_label.configure(text=f"Confidence Threshold: {cfg_conf:.2f}")
-            self.letter_label.configure(text="-", font=self._font_letter)
-            self.conf_label.configure(text="Confidence: --")
-            self._refresh_mode_hint()
-            self.capture = SignCapture()
-            self._revision += 1
+        if mode_key == self.detector.current_mode or self._switching:
+            return
+        self._switching = True
+        self.mode_switch.configure(state="disabled")
+        self.toggle_btn.configure(state="disabled")
+        self.status_label.configure(text=f"Loading {mode_key}…", text_color="#7dd3fc")
+        result = queue.Queue()
+
+        def load():
+            try:
+                result.put(self.detector.set_mode(mode_key))
+            except Exception as exc:
+                result.put((False, str(exc)))
+
+        threading.Thread(target=load, daemon=True).start()
+        self.after(25, self._finish_switch, result)
+
+    def _finish_switch(self, result) -> None:
+        try:
+            ok, msg = result.get_nowait()
+        except queue.Empty:
+            self.after(25, self._finish_switch, result)
+            return
+        self._switching = False
+        self.mode_switch.configure(state="normal")
+        self.toggle_btn.configure(state="normal")
+        if not ok:
+            current = self.detector.current_mode
+            self.mode_switch.set(next(k for k, v in self.MODE_MAP.items() if v == current))
+            self.status_label.configure(text=msg, text_color="#fda4af")
+            return
+        self.status_label.configure(text="Ready", text_color="#86efac")
+        cfg_conf = float(self.detector.get_mode_config().get("confidence_threshold", 0.50))
+        self._conf_value = cfg_conf
+        self.conf_threshold.set(cfg_conf)
+        self.slider_label.configure(text=f"Confidence Threshold: {cfg_conf:.2f}")
+        self.letter_label.configure(text="-", font=self._font_letter)
+        self.conf_label.configure(text="Confidence: --")
+        self._refresh_mode_hint()
+        self.capture = SignCapture()
+        self._revision += 1
 
     def _refresh_mode_hint(self) -> None:
         mode = self.detector.current_mode
@@ -344,8 +374,9 @@ class ASLTranslatorApp(ctk.CTk):
         self._poll_id = None
         self._starting = False
         self._frame_queue = queue.Queue(maxsize=1)
-        self.mode_switch.configure(state="normal")
-        self.toggle_btn.configure(text="Start Camera", state="normal", fg_color="#1f6aa5", hover_color="#144870")
+        state = "disabled" if self._switching else "normal"
+        self.mode_switch.configure(state=state)
+        self.toggle_btn.configure(text="Start Camera", state=state, fg_color="#1f6aa5", hover_color="#144870")
         if self._camera_error:
             self._clear_preview("Camera unavailable. Try again.")
             self.status_label.configure(text=self._camera_error, text_color="#ef4444")
@@ -399,7 +430,7 @@ class ASLTranslatorApp(ctk.CTk):
             revision, annotated, detections, fps = self._frame_queue.get_nowait()
         except queue.Empty:
             return
-        if revision != self._revision:
+        if self._switching or revision != self._revision:
             return
 
         # Keep one image attached to the widget and replace only its pixels.
