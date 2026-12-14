@@ -15,7 +15,14 @@ class WebcamStream:
         self._lock = threading.Lock()
         self._thread = None
 
+    def is_closing(self) -> bool:
+        return not self.running and self._thread is not None and self._thread.is_alive()
+
     def start(self) -> tuple[bool, str]:
+        if self._thread is not None and self._thread.is_alive():
+            return False, "Camera is still closing. Try again in a moment."
+        self._thread = None
+        self._fresh.clear()
         self.cap = cv2.VideoCapture(self.src)
         if not self.cap.isOpened():
             return False, f"Could not open webcam (index {self.src}). Check camera permissions or close other apps using it."
@@ -26,6 +33,7 @@ class WebcamStream:
         self.ret, self.frame = self.cap.read()
         if not self.ret:
             self.cap.release()
+            self.cap = None
             return False, "Webcam opened, but failed to read initial frame."
 
         self._fresh.set()
@@ -35,13 +43,19 @@ class WebcamStream:
         return True, "Camera started."
 
     def _update(self) -> None:
-        while self.running and self.cap is not None:
-            ret, frame = self.cap.read()
-            with self._lock:
-                self.ret = ret
-                if ret:
-                    self.frame = frame
-                    self._fresh.set()
+        # Release on the reader thread as soon as capture stops, even if
+        # the inference worker is still busy with its last prediction.
+        try:
+            while self.running:
+                ret, frame = self.cap.read()
+                with self._lock:
+                    self.ret = ret
+                    if ret:
+                        self.frame = frame
+                        self._fresh.set()
+        finally:
+            self.cap.release()
+            self.cap = None
 
     def read(self, mirror: bool = True):
         # Count each camera frame only once, even when the GPU is faster than the camera.
@@ -65,9 +79,12 @@ class WebcamStream:
     def stop(self) -> None:
         self.request_stop()
         if self._thread is not None:
-            self._thread.join(timeout=1.0)
+            # A slow driver must keep ownership of its handle until read returns.
+            self._thread.join(timeout=0.25)
+            if self._thread.is_alive():
+                return
             self._thread = None
-        if self.cap is not None:
+        elif self.cap is not None:
             self.cap.release()
             self.cap = None
         self.frame = None
