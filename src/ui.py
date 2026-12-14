@@ -9,6 +9,7 @@ import cv2
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
+from src.speech import Speech
 from src.transcript import SignCapture, format_sign
 from src.camera import WebcamStream
 from src.detector import SignDetector
@@ -48,6 +49,8 @@ class ASLTranslatorApp(ctk.CTk):
         default_conf = float(self.detector.get_mode_config().get("confidence_threshold", 0.50))
         self._conf_value = default_conf
         self._mirror_enabled = True
+        self.speech = Speech()
+        self._speech_timer = None
         self._tts_enabled = False
 
         self.conf_threshold = ctk.DoubleVar(value=default_conf)
@@ -156,12 +159,14 @@ class ASLTranslatorApp(ctk.CTk):
             output_frame, text="Transcript", font=ctk.CTkFont(size=13, weight="bold")
         ).grid(row=0, column=0, sticky="w", pady=(0, 4))
 
+        self.speak_btn = ctk.CTkButton(output_frame, text="Speak", width=66, command=self._read_text)
+        self.speak_btn.grid(row=0, column=2, padx=(6, 0))
         ctk.CTkButton(output_frame, text="Space", width=64,
                       command=lambda: self._append_text(" ")).grid(row=0, column=1)
         ctk.CTkLabel(output_frame, text="Hold a sign for 0.6 s to add it. Edit below.",
-                     text_color="#cbd5e1", height=22).grid(row=1, column=0, columnspan=2, sticky="w")
+                     text_color="#cbd5e1", height=22).grid(row=1, column=0, columnspan=3, sticky="w")
         self.output_box = ctk.CTkTextbox(output_frame, height=60, wrap="word", font=ctk.CTkFont(size=16), corner_radius=8)
-        self.output_box.grid(row=2, column=0, columnspan=2, sticky="nsew")
+        self.output_box.grid(row=2, column=0, columnspan=3, sticky="nsew")
 
         # Controls
         controls = ctk.CTkFrame(sidebar, fg_color="transparent")
@@ -187,7 +192,7 @@ class ASLTranslatorApp(ctk.CTk):
             toggles, text="Mirror", variable=self.mirror_var, command=self._on_toggle_change
         ).pack(side="left")
         ctk.CTkSwitch(
-            toggles, text="TTS Audio", variable=self.tts_var, command=self._on_toggle_change
+            toggles, text="Auto-speak", variable=self.tts_var, command=self._on_toggle_change
         ).pack(side="right")
 
         self.toggle_btn = ctk.CTkButton(
@@ -240,7 +245,53 @@ class ASLTranslatorApp(ctk.CTk):
             self._mirror_enabled = bool(self.mirror_var.get())
             self.capture = SignCapture()
             self._revision += 1
+        if self._tts_enabled and not self.tts_var.get():
+            self._stop_speech()
         self._tts_enabled = bool(self.tts_var.get())
+        if self._tts_enabled and not self.speech.engine:
+            self._speech_error()
+
+    def _speech_error(self):
+        self._stop_speech()
+        self.tts_var.set(False)
+        self._tts_enabled = False
+        self.status_label.configure(text="Speech unavailable. Check system voices or install eSpeak.",
+                                    text_color="#fda4af")
+
+    def _stop_speech(self):
+        if self._speech_timer is not None:
+            self.after_cancel(self._speech_timer)
+            self._speech_timer = None
+        self.speech.stop()
+        self.speak_btn.configure(text="Speak")
+
+    def _read_text(self):
+        if self._speech_timer is not None:
+            self._stop_speech()
+            return
+        text = self.output_box.get("1.0", "end-1c").strip()
+        if text:
+            self._speak(text)
+        else:
+            self.output_box.focus_set()
+            self.status_label.configure(text="Type or sign something to speak.", text_color="#cbd5e1")
+
+    def _speak(self, text):
+        self.speech.pending.append(text)
+        if self._speech_timer is None:
+            self._poll_speech()
+
+    def _poll_speech(self):
+        self._speech_timer = None
+        try:
+            if self.speech.poll():
+                self.speak_btn.configure(text="Stop")
+                self._speech_timer = self.after(80, self._poll_speech)
+            else:
+                self.speak_btn.configure(text="Speak")
+        except (OSError, ValueError):
+            self._speech_error()
+
 
     def toggle_camera(self) -> None:
         if self._worker_thread is not None:
@@ -383,6 +434,9 @@ class ASLTranslatorApp(ctk.CTk):
             previous = self.output_box.get("end-2c", "end-1c")
             self._append_text(format_sign(accepted, self.detector.current_mode, previous))
 
+            if self._tts_enabled:
+                self._speak(accepted)
+
         if changed or now >= self._next_stats:
             self._next_stats = now + 0.2
             confidence = f"{detections[0]['conf']:.0%}" if detections else "--"
@@ -397,9 +451,11 @@ class ASLTranslatorApp(ctk.CTk):
         self.output_box.see("end")
 
     def clear_text(self) -> None:
+        self._stop_speech()
         self.output_box.delete("1.0", "end")
 
     def on_close(self) -> None:
+        self._stop_speech()
         self._stop_requested.set()
         if self._poll_id is not None:
             self.after_cancel(self._poll_id)
