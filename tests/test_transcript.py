@@ -18,3 +18,14 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual(format_sign("I", "words", ""), "I")
         self.assertEqual(format_sign("HELP", "words", "I"), " HELP")
         self.assertEqual(format_sign("HELP", "words", "\n"), "HELP")
+
+    def test_progress_tracks_current_sign(self):
+        capture = SignCapture()
+        capture.update("A", 0)
+        self.assertAlmostEqual(capture.progress(.3), .5)
+        capture.update("B", .4)
+        self.assertEqual(capture.progress(.4), 0)
+        capture.update("B", 1.1)
+        self.assertEqual(capture.progress(2), 1)
+        capture.update(None, 3)
+        self.assertEqual(capture.progress(3), 0)

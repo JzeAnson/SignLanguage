@@ -30,7 +30,7 @@ class ASLTranslatorApp(ctk.CTk):
 
         self.title("ASL Real-Time Sign Language Translator")
         self.geometry("1140x660")
-        self.minsize(980, 600)
+        self.minsize(720, 520)
 
         self.camera = WebcamStream(src=0, width=640, height=480)
         self.detector = SignDetector(models_dir=models_dir, default_mode="alphabet")
@@ -58,161 +58,106 @@ class ASLTranslatorApp(ctk.CTk):
         self.mirror_var = ctk.BooleanVar(value=True)
         self.tts_var = ctk.BooleanVar(value=False)
 
-        self._font_letter = ctk.CTkFont(size=54, weight="bold")
-        self._font_word = ctk.CTkFont(size=32, weight="bold")
+        self._font_letter = ctk.CTkFont(size=44, weight="bold")
+        self._font_word = ctk.CTkFont(size=28, weight="bold")
 
         self._build_layout()
         self._refresh_mode_hint()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def _build_layout(self) -> None:
-        self.grid_columnconfigure(0, weight=3)
+        self.configure(fg_color="#10151e")
+        self.grid_columnconfigure(0, weight=4)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        panel = "#1b2432"
+        muted = "#b5c4d8"
+        heading = ctk.CTkFont(size=17, weight="bold")
+        secondary = dict(fg_color="#33445c", hover_color="#425978", height=34)
 
-        # Live Video Panel
-        video_card = ctk.CTkFrame(self, corner_radius=12)
-        video_card.grid(row=0, column=0, sticky="nsew", padx=(16, 8), pady=16)
-        video_card.grid_rowconfigure(1, weight=1)
-        video_card.grid_columnconfigure(0, weight=1)
-
-        header = ctk.CTkFrame(video_card, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 6))
-        header.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            header, text="Live Webcam Feed", font=ctk.CTkFont(size=18, weight="bold")
-        ).grid(row=0, column=0, sticky="w")
-
-        self.fps_badge = ctk.CTkLabel(
-            header,
-            text="FPS: 0.0",
-            font=ctk.CTkFont(size=13, weight="bold"),
-            fg_color="#334155",
-            corner_radius=6,
-            padx=10,
-            pady=4,
-        )
-        self.fps_badge.grid(row=0, column=1, sticky="e")
-
+        video = ctk.CTkFrame(self, width=320, fg_color=panel)
+        video.grid(row=0, column=0, sticky="nsew", padx=(14, 6), pady=14)
+        video.grid_propagate(False)
+        video.grid_columnconfigure(0, weight=1)
+        video.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(video, text="Camera", font=heading).grid(
+            row=0, column=0, sticky="w", padx=16, pady=12)
+        self.fps_badge = ctk.CTkLabel(video, text="FPS: —", text_color=muted)
+        self.fps_badge.grid(row=0, column=1, sticky="e", padx=16)
         self.video_label = tk.Label(
-            video_card,
-            text="Camera is off.\nClick 'Start Camera' to begin.",
-            font=("Helvetica", 16),
-            background="#0f172a",
-            foreground="white",
+            video, text="Start the camera to sign", background="#0b1019",
+            foreground="#c4d2e5", font="TkDefaultFont", borderwidth=0, highlightthickness=0,
         )
-        self.video_label.grid(row=1, column=0, sticky="nsew", padx=16, pady=(6, 16))
-
-        # Output & Controls Sidebar
-        sidebar = ctk.CTkFrame(self, corner_radius=12, width=330)
-        sidebar.grid(row=0, column=1, sticky="nsew", padx=(8, 16), pady=16)
-        sidebar.grid_propagate(False)
-        sidebar.grid_columnconfigure(0, weight=1)
-        sidebar.grid_rowconfigure(5, weight=1)
-
-        # Mode Switcher
-        ctk.CTkLabel(
-            sidebar, text="Recognition Mode", font=ctk.CTkFont(size=12, weight="bold"), text_color="#94a3b8"
-        ).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 4))
-
-        self.mode_switch = ctk.CTkSegmentedButton(
-            sidebar,
-            values=list(self.MODE_MAP.keys()),
-            command=self._on_mode_change,
-            height=34,
-        )
-        self.mode_switch.set("Alphabet (A-Z)")
-        self.mode_switch.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 8))
-
-        # Sign Card
-        letter_card = ctk.CTkFrame(sidebar, fg_color="#0f172a", corner_radius=10)
-        letter_card.grid(row=2, column=0, sticky="ew", padx=16, pady=(2, 8))
-        ctk.CTkLabel(
-            letter_card, text="DETECTED SIGN", font=ctk.CTkFont(size=11, weight="bold"), text_color="#94a3b8"
-        ).pack(pady=(10, 0))
-        self.letter_label = ctk.CTkLabel(
-            letter_card, text="-", font=self._font_letter, text_color="#38bdf8", height=64
-        )
-        self.letter_label.pack(pady=(2, 2))
-        self.conf_label = ctk.CTkLabel(
-            letter_card, text="Confidence: --", font=ctk.CTkFont(size=13), text_color="#cbd5e1"
-        )
-        self.conf_label.pack(pady=(0, 10))
-
-        # Signs Hint + Status
-        self.mode_hint_label = ctk.CTkLabel(
-            sidebar, text="", font=ctk.CTkFont(size=11), text_color="#94a3b8", wraplength=295, justify="left"
-        )
-        self.mode_hint_label.grid(row=3, column=0, sticky="w", padx=16, pady=(0, 4))
-
+        self.video_label.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=14)
         self.status_label = ctk.CTkLabel(
-            sidebar, text="Ready (Alphabet model loaded)", font=ctk.CTkFont(size=12), text_color="#22c55e", wraplength=295
-        )
-        self.status_label.grid(row=4, column=0, sticky="w", padx=16, pady=(0, 6))
-
-        output_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        output_frame.grid(row=5, column=0, sticky="nsew", padx=16, pady=(0, 10))
-        output_frame.grid_rowconfigure(2, weight=1)
-        output_frame.grid_columnconfigure(0, weight=1)
-
-        ctk.CTkLabel(
-            output_frame, text="Transcript", font=ctk.CTkFont(size=13, weight="bold")
-        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
-
-        self.speak_btn = ctk.CTkButton(output_frame, text="Speak", width=66, command=self._read_text)
-        self.speak_btn.grid(row=0, column=2, padx=(6, 0))
-        ctk.CTkButton(output_frame, text="Space", width=64,
-                      command=lambda: self._append_text(" ")).grid(row=0, column=1)
-        ctk.CTkLabel(output_frame, text="Hold a sign for 0.6 s to add it. Edit below.",
-                     text_color="#cbd5e1", height=22).grid(row=1, column=0, columnspan=3, sticky="w")
-        self.output_box = ctk.CTkTextbox(output_frame, height=60, wrap="word", font=ctk.CTkFont(size=16), corner_radius=8)
-        self.output_box.grid(row=2, column=0, columnspan=3, sticky="nsew")
-
-        # Controls
-        controls = ctk.CTkFrame(sidebar, fg_color="transparent")
-        controls.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 16))
-        controls.grid_columnconfigure(0, weight=1)
-
-        self.slider_label = ctk.CTkLabel(
-            controls, text=f"Confidence Threshold: {self._conf_value:.2f}", font=ctk.CTkFont(size=12)
-        )
-        self.slider_label.grid(row=0, column=0, sticky="w")
-
-        ctk.CTkSlider(
-            controls,
-            from_=0.15,
-            to=0.90,
-            variable=self.conf_threshold,
-            command=self._on_slider_change,
-        ).grid(row=1, column=0, sticky="ew", pady=(2, 10))
-
-        toggles = ctk.CTkFrame(controls, fg_color="transparent")
-        toggles.grid(row=2, column=0, sticky="ew", pady=(0, 12))
-        ctk.CTkSwitch(
-            toggles, text="Mirror", variable=self.mirror_var, command=self._on_toggle_change
-        ).pack(side="left")
-        ctk.CTkSwitch(
-            toggles, text="Auto-speak", variable=self.tts_var, command=self._on_toggle_change
-        ).pack(side="right")
-
+            video, text="Camera off", text_color=muted, justify="left", wraplength=280)
+        self.status_label.grid(row=2, column=0, columnspan=2, sticky="w", padx=16, pady=6)
         self.toggle_btn = ctk.CTkButton(
-            controls,
-            text="Start Camera",
-            height=40,
-            font=ctk.CTkFont(size=14, weight="bold"),
-            command=self.toggle_camera,
-        )
-        self.toggle_btn.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+            video, text="Start Camera", height=40, font=ctk.CTkFont(size=14, weight="bold"),
+            command=self.toggle_camera)
+        self.toggle_btn.grid(row=3, column=0, sticky="ew", padx=14, pady=(0, 14))
+        ctk.CTkSwitch(video, text="Mirror", width=84, variable=self.mirror_var,
+                      command=self._on_toggle_change).grid(row=3, column=1, padx=(0, 14), pady=(0, 14))
 
-        ctk.CTkButton(
-            controls,
-            text="Clear Text",
-            height=34,
-            fg_color="#334155",
-            hover_color="#475569",
-            command=self.clear_text,
-        ).grid(row=4, column=0, sticky="ew")
+        side = ctk.CTkFrame(self, width=358, fg_color=panel)
+        side.grid(row=0, column=1, sticky="nsew", padx=(6, 14), pady=14)
+        side.grid_propagate(False)
+        side.grid_columnconfigure(0, weight=1)
+        side.grid_rowconfigure(7, weight=1)
+        ctk.CTkLabel(side, text="Recognition", font=heading).grid(
+            row=0, column=0, sticky="w", padx=16, pady=12)
+        self.mode_switch = ctk.CTkSegmentedButton(
+            side, values=list(self.MODE_MAP), command=self._on_mode_change, height=34,
+            fg_color="#303e52", unselected_color="#303e52", selected_color="#1765a1")
+        self.mode_switch.set("Alphabet (A-Z)")
+        self.mode_switch.grid(row=1, column=0, sticky="ew", padx=16)
+        self.mode_hint_label = ctk.CTkLabel(
+            side, text="", font=ctk.CTkFont(size=12), text_color=muted,
+            wraplength=320, justify="left", height=20)
+        self.mode_hint_label.grid(row=2, column=0, sticky="w", padx=16, pady=(6, 10))
+
+        result = ctk.CTkFrame(side, fg_color="#101927")
+        result.grid(row=3, column=0, sticky="ew", padx=16)
+        self.letter_label = ctk.CTkLabel(
+            result, text="-", font=self._font_letter, text_color="#70d5ff", height=58)
+        self.letter_label.pack(side="left", padx=14, pady=6)
+        self.conf_label = ctk.CTkLabel(result, text="Confidence: --", text_color=muted)
+        self.conf_label.pack(side="right", padx=14)
+        self.progress = ctk.CTkProgressBar(side, height=4, progress_color="#70d5ff", fg_color="#36465b")
+        self.progress.grid(row=4, column=0, sticky="ew", padx=16)
+        self.progress.set(0)
+
+        title = ctk.CTkFrame(side, fg_color="transparent")
+        title.grid(row=5, column=0, sticky="ew", padx=16, pady=(14, 0))
+        ctk.CTkLabel(title, text="Transcript", font=heading).pack(side="left")
+        ctk.CTkSwitch(title, text="Auto-speak", variable=self.tts_var,
+                      command=self._on_toggle_change).pack(side="right")
+        ctk.CTkLabel(
+            side, text=f"Hold for {SignCapture.HOLD_SECONDS} s to add. Lower your hand to repeat.\nYou can edit the text before speaking.",
+            justify="left", text_color=muted, font=ctk.CTkFont(size=12)
+        ).grid(row=6, column=0, sticky="w", padx=16, pady=(3, 8))
+        self.output_box = ctk.CTkTextbox(
+            side, height=60, wrap="word", font=ctk.CTkFont(size=18), fg_color="#0b1019",
+            border_width=1, border_color="#41516a", border_spacing=8)
+        self.output_box.grid(row=7, column=0, sticky="nsew", padx=16)
+        self.output_box.bind("<FocusIn>", lambda _: self.output_box.configure(border_color="#70d5ff"))
+        self.output_box.bind("<FocusOut>", lambda _: self.output_box.configure(border_color="#41516a"))
+        actions = ctk.CTkFrame(side, fg_color="transparent")
+        actions.grid(row=8, column=0, sticky="ew", padx=16, pady=(10, 12))
+        actions.grid_columnconfigure(0, weight=1)
+        self.speak_btn = ctk.CTkButton(actions, text="Speak", width=80, height=34, command=self._read_text)
+        self.speak_btn.grid(row=0, column=0, sticky="ew")
+        ctk.CTkButton(actions, text="Space", width=76, command=lambda: self._append_text(" "),
+                      **secondary).grid(row=0, column=1, padx=8)
+        ctk.CTkButton(actions, text="Clear", width=72, command=self.clear_text,
+                      **secondary).grid(row=0, column=2)
+
+        self.slider_label = ctk.CTkLabel(side, text="", text_color=muted, height=22)
+        self.slider_label.grid(row=9, column=0, sticky="w", padx=16)
+        self._on_slider_change(self._conf_value)
+        ctk.CTkSlider(side, from_=0.15, to=0.90, variable=self.conf_threshold,
+                      command=self._on_slider_change).grid(
+            row=10, column=0, sticky="ew", padx=14, pady=(4, 14))
 
     def _on_mode_change(self, selected_label: str) -> None:
         mode_key = self.MODE_MAP[selected_label]
@@ -247,11 +192,13 @@ class ASLTranslatorApp(ctk.CTk):
             self.mode_switch.set(next(k for k, v in self.MODE_MAP.items() if v == current))
             self.status_label.configure(text=msg, text_color="#fda4af")
             return
-        self.status_label.configure(text="Ready", text_color="#86efac")
+        self.status_label.configure(text="Camera live" if self._worker_thread else "Camera off",
+                                    text_color="#b5c4d8")
         cfg_conf = float(self.detector.get_mode_config().get("confidence_threshold", 0.50))
         self._conf_value = cfg_conf
         self.conf_threshold.set(cfg_conf)
-        self.slider_label.configure(text=f"Confidence Threshold: {cfg_conf:.2f}")
+        self.slider_label.configure(text=f"Minimum confidence: {cfg_conf:.0%}")
+        self.progress.set(0)
         self.letter_label.configure(text="-", font=self._font_letter)
         self.conf_label.configure(text="Confidence: --")
         self._refresh_mode_hint()
@@ -261,14 +208,14 @@ class ASLTranslatorApp(ctk.CTk):
     def _refresh_mode_hint(self) -> None:
         mode = self.detector.current_mode
         if mode == "alphabet":
-            self.mode_hint_label.configure(text="Supported: A - Z (26 ASL letters)")
+            self.mode_hint_label.configure(text="Spell a word one letter at a time.")
         else:
             words = ", ".join(self.detector.get_supported_labels("words"))
-            self.mode_hint_label.configure(text=f"Supported words: {words}")
+            self.mode_hint_label.configure(text=f"{words}")
 
     def _on_slider_change(self, value: float) -> None:
         self._conf_value = float(value)
-        self.slider_label.configure(text=f"Confidence Threshold: {self._conf_value:.2f}")
+        self.slider_label.configure(text=f"Minimum confidence: {self._conf_value:.0%}")
 
     def _on_toggle_change(self) -> None:
         if self._mirror_enabled != self.mirror_var.get():
@@ -304,7 +251,12 @@ class ASLTranslatorApp(ctk.CTk):
             self._speak(text)
         else:
             self.output_box.focus_set()
-            self.status_label.configure(text="Type or sign something to speak.", text_color="#cbd5e1")
+            self.speak_btn.configure(text="Add text")
+            self.after(1400, self._restore_speak_label)
+
+    def _restore_speak_label(self):
+        if self._speech_timer is None:
+            self.speak_btn.configure(text="Speak")
 
     def _speak(self, text):
         self.speech.pending.append(text)
@@ -365,7 +317,8 @@ class ASLTranslatorApp(ctk.CTk):
         self.video_label.configure(image="", text=message)
         self._preview = None
         self._next_stats = 0.0
-        self.fps_badge.configure(text="FPS: 0.0", fg_color="#334155")
+        self.fps_badge.configure(text="FPS: —")
+        self.progress.set(0)
         self.letter_label.configure(text="-", font=self._font_letter)
         self.conf_label.configure(text="Confidence: --")
 
@@ -381,8 +334,8 @@ class ASLTranslatorApp(ctk.CTk):
             self._clear_preview("Camera unavailable. Try again.")
             self.status_label.configure(text=self._camera_error, text_color="#ef4444")
         else:
-            self.video_label.configure(text="Camera stopped.")
-            self.status_label.configure(text="Stopped", text_color="#94a3b8")
+            self.video_label.configure(text="Start the camera to sign")
+            self.status_label.configure(text="Camera off", text_color="#94a3b8")
 
     def _inference_loop(self) -> None:
         revision = None
@@ -435,9 +388,12 @@ class ASLTranslatorApp(ctk.CTk):
 
         # Keep one image attached to the widget and replace only its pixels.
         image = Image.fromarray(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB))
-        if image.size != (640, 480):
-            image = image.resize((640, 480))
-        if self._preview is None:
+        width, height = self.video_label.winfo_width(), self.video_label.winfo_height()
+        scale = min(width / image.width, height / image.height)
+        size = max(1, round(image.width * scale)), max(1, round(image.height * scale))
+        if image.size != size:
+            image = image.resize(size, Image.Resampling.BILINEAR)
+        if self._preview is None or size != (self._preview.width(), self._preview.height()):
             self._preview = ImageTk.PhotoImage(image)
             self.video_label.configure(image=self._preview, text="")
         else:
@@ -451,7 +407,7 @@ class ASLTranslatorApp(ctk.CTk):
             self._starting = False
             self.mode_switch.configure(state="normal")
             self.toggle_btn.configure(text="Stop Camera", state="normal", fg_color="#dc2626", hover_color="#b91c1c")
-            self.status_label.configure(text="Camera started.", text_color="#22c55e")
+            self.status_label.configure(text="Camera live", text_color="#22c55e")
 
         sign = detections[0]["label"] if detections else "-"
         changed = sign != self.letter_label.cget("text")
@@ -461,10 +417,12 @@ class ASLTranslatorApp(ctk.CTk):
 
         now = time.monotonic()
         accepted = self.capture.update(sign if detections else None, now)
+        progress = self.capture.progress(now)
+        if progress != self.progress.get():
+            self.progress.set(progress)
         if accepted:
             previous = self.output_box.get("end-2c", "end-1c")
             self._append_text(format_sign(accepted, self.detector.current_mode, previous))
-
             if self._tts_enabled:
                 self._speak(accepted)
 
@@ -472,10 +430,7 @@ class ASLTranslatorApp(ctk.CTk):
             self._next_stats = now + 0.2
             confidence = f"{detections[0]['conf']:.0%}" if detections else "--"
             self.conf_label.configure(text=f"Confidence: {confidence}")
-            self.fps_badge.configure(
-                text=f"FPS: {fps:.1f}",
-                fg_color="#15803d" if fps >= 15 else "#b45309",
-            )
+            self.fps_badge.configure(text=f"FPS: {fps:.1f}")
 
     def _append_text(self, text: str) -> None:
         self.output_box.insert("end", text)
