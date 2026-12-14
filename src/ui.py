@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
+import tkinter as tk
 
 import cv2
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageTk
 
 from src.camera import WebcamStream
 from src.detector import SignDetector
+from src.smoothing import DetectionSmoother
 
 
 class ASLTranslatorApp(ctk.CTk):
@@ -33,7 +36,10 @@ class ASLTranslatorApp(ctk.CTk):
         self.is_running = False
         self._worker_thread = None
         self._frame_queue = queue.Queue(maxsize=1)
-        self._current_ctk_image = None
+        self._preview = None
+        self._poll_id = None
+        self._revision = 0
+        self._next_stats = 0.0
 
         default_conf = float(self.detector.get_mode_config().get("confidence_threshold", 0.50))
         self._conf_value = default_conf
@@ -81,12 +87,12 @@ class ASLTranslatorApp(ctk.CTk):
         )
         self.fps_badge.grid(row=0, column=1, sticky="e")
 
-        self.video_label = ctk.CTkLabel(
+        self.video_label = tk.Label(
             video_card,
             text="Camera is off.\nClick 'Start Camera' to begin.",
-            font=ctk.CTkFont(size=16),
-            fg_color="#0f172a",
-            corner_radius=10,
+            font=("Helvetica", 16),
+            background="#0f172a",
+            foreground="white",
         )
         self.video_label.grid(row=1, column=0, sticky="nsew", padx=16, pady=(6, 16))
 
@@ -206,6 +212,7 @@ class ASLTranslatorApp(ctk.CTk):
             self.letter_label.configure(text="-", font=self._font_letter)
             self.conf_label.configure(text="Confidence: --")
             self._refresh_mode_hint()
+            self._revision += 1
 
     def _refresh_mode_hint(self) -> None:
         mode = self.detector.current_mode
@@ -220,7 +227,9 @@ class ASLTranslatorApp(ctk.CTk):
         self.slider_label.configure(text=f"Confidence Threshold: {self._conf_value:.2f}")
 
     def _on_toggle_change(self) -> None:
-        self._mirror_enabled = bool(self.mirror_var.get())
+        if self._mirror_enabled != self.mirror_var.get():
+            self._mirror_enabled = bool(self.mirror_var.get())
+            self._revision += 1
         self._tts_enabled = bool(self.tts_var.get())
 
     def toggle_camera(self) -> None:
@@ -239,26 +248,38 @@ class ASLTranslatorApp(ctk.CTk):
 
     def _stop_camera(self) -> None:
         self.is_running = False
+        self._revision += 1
+        if self._poll_id is not None:
+            self.after_cancel(self._poll_id)
+            self._poll_id = None
         if self._worker_thread is not None:
             self._worker_thread.join(timeout=1.0)
             self._worker_thread = None
         self.camera.stop()
         self.toggle_btn.configure(text="Start Camera", fg_color="#1f6aa5", hover_color="#144870")
         self.video_label.configure(image="", text="Camera stopped.")
+        self._preview = None
         self.fps_badge.configure(text="FPS: 0.0", fg_color="#334155")
         self.letter_label.configure(text="-", font=self._font_letter)
         self.conf_label.configure(text="Confidence: --")
         self.status_label.configure(text="Stopped", text_color="#94a3b8")
 
     def _inference_loop(self) -> None:
+        revision = None
         while self.is_running:
+            if revision != self._revision:
+                revision = self._revision
+                active_mode = self.detector.current_mode
+                config = self.detector.get_mode_config(active_mode)
+                smoother = DetectionSmoother(config.get("smoothing_frames", 1))
             ok, frame = self.camera.read(mirror=self._mirror_enabled)
             if not ok or frame is None:
                 continue
 
             detections, fps = self.detector.predict(frame, conf_threshold=self._conf_value)
-            active_mode = self.detector.current_mode
-
+            if revision != self._revision:
+                continue
+            detections = smoother.update(detections)
             annotated = self.detector.draw_detections(frame, detections, fps, mode=active_mode)
 
             if self._frame_queue.full():
@@ -266,41 +287,45 @@ class ASLTranslatorApp(ctk.CTk):
                     self._frame_queue.get_nowait()
                 except queue.Empty:
                     pass
-            self._frame_queue.put((annotated, detections, fps))
+            self._frame_queue.put((revision, annotated, detections, fps))
 
     def _poll_ui(self) -> None:
         if not self.is_running:
             return
 
+        self._poll_id = self.after(15, self._poll_ui)
         try:
-            annotated, detections, fps = self._frame_queue.get_nowait()
-            frame_rgb = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-            pil_image = Image.fromarray(frame_rgb)
-            ctk_image = ctk.CTkImage(light_image=pil_image, dark_image=pil_image, size=(640, 480))
+            revision, annotated, detections, fps = self._frame_queue.get_nowait()
+        except queue.Empty:
+            return
+        if revision != self._revision:
+            return
 
-            self._current_ctk_image = ctk_image
-            self.video_label.configure(image=ctk_image, text="")
+        # Keep one image attached to the widget and replace only its pixels.
+        image = Image.fromarray(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB))
+        if image.size != (640, 480):
+            image = image.resize((640, 480))
+        if self._preview is None:
+            self._preview = ImageTk.PhotoImage(image)
+            self.video_label.configure(image=self._preview, text="")
+        else:
+            self._preview.paste(image)
 
+        sign = detections[0]["label"] if detections else "-"
+        changed = sign != self.letter_label.cget("text")
+        if changed:
+            font = self._font_letter if len(sign) <= 2 else self._font_word
+            self.letter_label.configure(text=sign, font=font)
+
+        now = time.monotonic()
+        if changed or now >= self._next_stats:
+            self._next_stats = now + 0.2
+            confidence = f"{detections[0]['conf']:.0%}" if detections else "--"
+            self.conf_label.configure(text=f"Confidence: {confidence}")
             self.fps_badge.configure(
                 text=f"FPS: {fps:.1f}",
                 fg_color="#15803d" if fps >= 15 else "#b45309",
             )
-
-            if detections:
-                top = detections[0]
-                sign_text = str(top["label"])
-                self.letter_label.configure(
-                    text=sign_text,
-                    font=self._font_letter if len(sign_text) <= 2 else self._font_word,
-                )
-                self.conf_label.configure(text=f"Confidence: {top['conf']:.0%}")
-            else:
-                self.letter_label.configure(text="-", font=self._font_letter)
-                self.conf_label.configure(text="Confidence: --")
-        except queue.Empty:
-            pass
-
-        self.after(15, self._poll_ui)
 
     def clear_text(self) -> None:
         self.output_box.delete("1.0", "end")
