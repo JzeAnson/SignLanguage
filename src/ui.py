@@ -33,7 +33,9 @@ class ASLTranslatorApp(ctk.CTk):
         self.camera = WebcamStream(src=0, width=640, height=480)
         self.detector = SignDetector(models_dir=models_dir, default_mode="alphabet")
 
-        self.is_running = False
+        self._stop_requested = threading.Event()
+        self._camera_error = None
+        self._starting = False
         self._worker_thread = None
         self._frame_queue = queue.Queue(maxsize=1)
         self._preview = None
@@ -233,40 +235,60 @@ class ASLTranslatorApp(ctk.CTk):
         self._tts_enabled = bool(self.tts_var.get())
 
     def toggle_camera(self) -> None:
-        if not self.is_running:
-            ok, msg = self.camera.start()
-            self.status_label.configure(text=msg, text_color="#22c55e" if ok else "#ef4444")
-            if not ok:
-                return
-            self.is_running = True
-            self.toggle_btn.configure(text="Stop Camera", fg_color="#dc2626", hover_color="#b91c1c")
-            self._worker_thread = threading.Thread(target=self._inference_loop, daemon=True)
-            self._worker_thread.start()
-            self._poll_ui()
-        else:
-            self._stop_camera()
-
-    def _stop_camera(self) -> None:
-        self.is_running = False
-        self._revision += 1
-        if self._poll_id is not None:
-            self.after_cancel(self._poll_id)
-            self._poll_id = None
         if self._worker_thread is not None:
-            self._worker_thread.join(timeout=1.0)
-            self._worker_thread = None
-        self.camera.stop()
-        self.toggle_btn.configure(text="Start Camera", fg_color="#1f6aa5", hover_color="#144870")
+            if not self._starting and not self._stop_requested.is_set():
+                self._stop_requested.set()
+                self.toggle_btn.configure(text="Stopping…", state="disabled")
+                self.status_label.configure(text="Stopping camera…", text_color="#94a3b8")
+            return
+
+        self._starting = True
+        self._stop_requested.clear()
+        self._camera_error = None
+        self._frame_queue = queue.Queue(maxsize=1)
+        self.toggle_btn.configure(text="Starting…", state="disabled")
+        self.mode_switch.configure(state="disabled")
+        self.video_label.configure(text="Opening camera…")
+        self.status_label.configure(text="Opening camera…", text_color="#38bdf8")
+        self._worker_thread = threading.Thread(target=self._run_camera, daemon=True)
+        self._worker_thread.start()
+        self._poll_ui()
+
+    def _run_camera(self) -> None:
+        # Opening the camera and reading its first frame can take several seconds.
+        # Keep all hardware work here and let the UI thread handle the widgets.
+        try:
+            ok, message = self.camera.start()
+            if not ok:
+                self._camera_error = message
+                return
+            self._inference_loop()
+        except Exception as exc:
+            self._camera_error = f"Camera or detection failed: {exc}"
+        finally:
+            self.camera.stop()
+
+    def _finish_camera(self) -> None:
+        self._worker_thread = None
+        self._poll_id = None
+        self._starting = False
+        self.mode_switch.configure(state="normal")
+        self.toggle_btn.configure(text="Start Camera", state="normal", fg_color="#1f6aa5", hover_color="#144870")
         self.video_label.configure(image="", text="Camera stopped.")
         self._preview = None
         self.fps_badge.configure(text="FPS: 0.0", fg_color="#334155")
         self.letter_label.configure(text="-", font=self._font_letter)
         self.conf_label.configure(text="Confidence: --")
-        self.status_label.configure(text="Stopped", text_color="#94a3b8")
+        if self._camera_error:
+            self.video_label.configure(text="Camera unavailable. Try again.")
+            self.status_label.configure(text=self._camera_error, text_color="#ef4444")
+        else:
+            self.status_label.configure(text="Stopped", text_color="#94a3b8")
 
     def _inference_loop(self) -> None:
         revision = None
-        while self.is_running:
+        first_frame = True
+        while not self._stop_requested.is_set():
             if revision != self._revision:
                 revision = self._revision
                 active_mode = self.detector.current_mode
@@ -276,6 +298,10 @@ class ASLTranslatorApp(ctk.CTk):
             if not ok or frame is None:
                 continue
 
+            if first_frame:
+                # Show the first camera image while YOLO prepares its first prediction.
+                self._frame_queue.put((revision, frame, [], None))
+                first_frame = False
             detections, fps = self.detector.predict(frame, conf_threshold=self._conf_value)
             if revision != self._revision:
                 continue
@@ -290,10 +316,13 @@ class ASLTranslatorApp(ctk.CTk):
             self._frame_queue.put((revision, annotated, detections, fps))
 
     def _poll_ui(self) -> None:
-        if not self.is_running:
+        if not self._worker_thread.is_alive():
+            self._finish_camera()
             return
 
         self._poll_id = self.after(15, self._poll_ui)
+        if self._stop_requested.is_set():
+            return
         try:
             revision, annotated, detections, fps = self._frame_queue.get_nowait()
         except queue.Empty:
@@ -310,6 +339,16 @@ class ASLTranslatorApp(ctk.CTk):
             self.video_label.configure(image=self._preview, text="")
         else:
             self._preview.paste(image)
+
+        if fps is None:
+            self.status_label.configure(text="Camera ready. Starting detection…", text_color="#38bdf8")
+            self.toggle_btn.configure(text="Starting detection…")
+            return
+        if self._starting:
+            self._starting = False
+            self.mode_switch.configure(state="normal")
+            self.toggle_btn.configure(text="Stop Camera", state="normal", fg_color="#dc2626", hover_color="#b91c1c")
+            self.status_label.configure(text="Camera started.", text_color="#22c55e")
 
         sign = detections[0]["label"] if detections else "-"
         changed = sign != self.letter_label.cget("text")
@@ -331,5 +370,7 @@ class ASLTranslatorApp(ctk.CTk):
         self.output_box.delete("1.0", "end")
 
     def on_close(self) -> None:
-        self._stop_camera()
+        self._stop_requested.set()
+        if self._poll_id is not None:
+            self.after_cancel(self._poll_id)
         self.destroy()
