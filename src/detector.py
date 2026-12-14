@@ -7,7 +7,19 @@ from collections import deque
 from pathlib import Path
 
 import cv2
+import torch
 from ultralytics import YOLO
+
+
+def select_device() -> str:
+    # Use the first GPU backend PyTorch can access. Fall back to the CPU if none is available.
+    if torch.cuda.is_available():
+        return "cuda:0"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    if hasattr(torch, "xpu") and torch.xpu.is_available():
+        return "xpu:0"
+    return "cpu"
 
 
 class SignDetector:
@@ -20,6 +32,8 @@ class SignDetector:
             available = ", ".join(self.config.keys())
             raise ValueError(f"Mode '{default_mode}' not found in model_config.json (available: {available})")
 
+        # Pick the device once so both models reuse it for every frame.
+        self.device = select_device()
         self._models: dict[str, YOLO] = {}
         self._model_lock = threading.Lock()
 
@@ -80,6 +94,7 @@ class SignDetector:
                 frame,
                 conf=conf_threshold,
                 imgsz=imgsz,
+                device=self.device,
                 verbose=False,
             )
 
@@ -113,8 +128,7 @@ class SignDetector:
 
         return detections, fps
 
-    @staticmethod
-    def draw_detections(frame, detections: list[dict], fps: float, mode: str = "alphabet"):
+    def draw_detections(self, frame, detections: list[dict], fps: float, mode: str = "alphabet"):
         annotated = frame.copy()
         for det in detections:
             x1, y1, x2, y2 = det["bbox"]
@@ -128,7 +142,7 @@ class SignDetector:
 
         cv2.putText(
             annotated,
-            f"FPS: {fps:.1f} | Mode: {mode.upper()}",
+            f"FPS: {fps:.1f} | Mode: {mode.upper()} | {self.device.upper()}",
             (12, 30),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.75,
