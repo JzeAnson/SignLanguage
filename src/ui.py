@@ -231,8 +231,11 @@ class ASLTranslatorApp(ctk.CTk):
         if self._tts_enabled and not self.tts_var.get():
             self._stop_speech()
         self._tts_enabled = bool(self.tts_var.get())
-        if self._tts_enabled and not self.speech.engine:
-            self._speech_error()
+        if self._tts_enabled:
+            try:
+                self.speech.warm_up()
+            except OSError:
+                self._speech_error()
 
     def _speech_error(self):
         self._stop_speech()
@@ -265,16 +268,20 @@ class ASLTranslatorApp(ctk.CTk):
             self.speak_btn.configure(text="Speak")
 
     def _speak(self, text):
-        self.speech.pending.append(text)
+        try:
+            self.speech.speak(text)
+        except OSError:
+            self._speech_error()
+            return
         if self._speech_timer is None:
+            self.speak_btn.configure(text="Stop")
             self._poll_speech()
 
     def _poll_speech(self):
         self._speech_timer = None
         try:
             if self.speech.poll():
-                self.speak_btn.configure(text="Stop")
-                self._speech_timer = self.after(80, self._poll_speech)
+                self._speech_timer = self.after(30, self._poll_speech)
             else:
                 self.speak_btn.configure(text="Speak")
         except (OSError, ValueError):
