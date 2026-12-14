@@ -22,10 +22,17 @@ class TranscriptTests(unittest.TestCase):
     def test_progress_tracks_current_sign(self):
         capture = SignCapture()
         capture.update("A", 0)
-        self.assertAlmostEqual(capture.progress(.3), .5)
+        self.assertAlmostEqual(capture.progress(.2), .5)
         capture.update("B", .4)
         self.assertEqual(capture.progress(.4), 0)
         capture.update("B", 1.1)
         self.assertEqual(capture.progress(2), 1)
         capture.update(None, 3)
         self.assertEqual(capture.progress(3), 0)
+
+    def test_accepts_once_at_400_ms(self):
+        capture = SignCapture()
+        capture.update("A", 0)
+        self.assertIsNone(capture.update("A", 0.399))
+        self.assertEqual(capture.update("A", 0.4), "A")
+        self.assertIsNone(capture.update("A", 0.8))

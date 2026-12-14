@@ -1,7 +1,7 @@
 class SignCapture:
     """Accept one sign per hold. A brief detection dropout is not a repeat."""
 
-    HOLD_SECONDS = 0.6
+    HOLD_SECONDS = 0.4
 
     def __init__(self):
         self.candidate = None
