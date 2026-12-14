@@ -9,6 +9,7 @@ import cv2
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
+from src.transcript import SignCapture, format_sign
 from src.camera import WebcamStream
 from src.detector import SignDetector
 from src.smoothing import DetectionSmoother
@@ -40,6 +41,7 @@ class ASLTranslatorApp(ctk.CTk):
         self._frame_queue = queue.Queue(maxsize=1)
         self._preview = None
         self._poll_id = None
+        self.capture = SignCapture()
         self._revision = 0
         self._next_stats = 0.0
 
@@ -147,15 +149,19 @@ class ASLTranslatorApp(ctk.CTk):
 
         output_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
         output_frame.grid(row=5, column=0, sticky="nsew", padx=16, pady=(0, 10))
-        output_frame.grid_rowconfigure(1, weight=1)
+        output_frame.grid_rowconfigure(2, weight=1)
         output_frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
-            output_frame, text="Translated Output", font=ctk.CTkFont(size=13, weight="bold")
+            output_frame, text="Transcript", font=ctk.CTkFont(size=13, weight="bold")
         ).grid(row=0, column=0, sticky="w", pady=(0, 4))
 
-        self.output_box = ctk.CTkTextbox(output_frame, font=ctk.CTkFont(size=16), corner_radius=8)
-        self.output_box.grid(row=1, column=0, sticky="nsew")
+        ctk.CTkButton(output_frame, text="Space", width=64,
+                      command=lambda: self._append_text(" ")).grid(row=0, column=1)
+        ctk.CTkLabel(output_frame, text="Hold a sign for 0.6 s to add it. Edit below.",
+                     text_color="#cbd5e1", height=22).grid(row=1, column=0, columnspan=2, sticky="w")
+        self.output_box = ctk.CTkTextbox(output_frame, height=60, wrap="word", font=ctk.CTkFont(size=16), corner_radius=8)
+        self.output_box.grid(row=2, column=0, columnspan=2, sticky="nsew")
 
         # Controls
         controls = ctk.CTkFrame(sidebar, fg_color="transparent")
@@ -214,6 +220,7 @@ class ASLTranslatorApp(ctk.CTk):
             self.letter_label.configure(text="-", font=self._font_letter)
             self.conf_label.configure(text="Confidence: --")
             self._refresh_mode_hint()
+            self.capture = SignCapture()
             self._revision += 1
 
     def _refresh_mode_hint(self) -> None:
@@ -231,6 +238,7 @@ class ASLTranslatorApp(ctk.CTk):
     def _on_toggle_change(self) -> None:
         if self._mirror_enabled != self.mirror_var.get():
             self._mirror_enabled = bool(self.mirror_var.get())
+            self.capture = SignCapture()
             self._revision += 1
         self._tts_enabled = bool(self.tts_var.get())
 
@@ -245,6 +253,7 @@ class ASLTranslatorApp(ctk.CTk):
                 self.status_label.configure(text="Stopping camera…", text_color="#94a3b8")
             return
 
+        self.capture = SignCapture()
         self._starting = True
         self._stop_requested.clear()
         self._camera_error = None
@@ -369,6 +378,11 @@ class ASLTranslatorApp(ctk.CTk):
             self.letter_label.configure(text=sign, font=font)
 
         now = time.monotonic()
+        accepted = self.capture.update(sign if detections else None, now)
+        if accepted:
+            previous = self.output_box.get("end-2c", "end-1c")
+            self._append_text(format_sign(accepted, self.detector.current_mode, previous))
+
         if changed or now >= self._next_stats:
             self._next_stats = now + 0.2
             confidence = f"{detections[0]['conf']:.0%}" if detections else "--"
@@ -377,6 +391,10 @@ class ASLTranslatorApp(ctk.CTk):
                 text=f"FPS: {fps:.1f}",
                 fg_color="#15803d" if fps >= 15 else "#b45309",
             )
+
+    def _append_text(self, text: str) -> None:
+        self.output_box.insert("end", text)
+        self.output_box.see("end")
 
     def clear_text(self) -> None:
         self.output_box.delete("1.0", "end")
